@@ -158,17 +158,25 @@ Set explicit MongoDB collection names `Customer`, `Hub`, and `Parcel` so Mongoos
 
 ## Task 5 · Hub cache, event listener, and scaling
 
-- Use one node-cache key for the hub list and a 60-second TTL. Return `X-Cache: MISS` when reading MongoDB and `X-Cache: HIT` when using the cached data. Invalidate the key after a successful hub toggle so the next GET is a MISS with the updated data.
-- Measure three MISS and three HIT response times in Postman. A successful agent hub PATCH or TTL expiration produces the next MISS. Pair each MISS with a GET for its HIT sample. Verify each response header and capture MISS followed by HIT.
+The hub list uses a single node-cache key with a 60-second TTL. The API returns `X-Cache: MISS` when it reads MongoDB and `X-Cache: HIT` when it serves the cached list. A successful hub toggle clears the cache.
+
+### Postman cache measurements
+
+1. Create a **List Hubs** request for `GET http://localhost:3000/api/v1/hubs`. Send it once and copy the `_id` of an operational hub.
+2. Create a **Toggle Hub** request for `PATCH http://localhost:3000/api/v1/hubs/<hubId>`. Replace `<hubId>` with that ID. Use the agent’s Bearer token and leave the body empty.
+3. Send **Toggle Hub** and confirm it returns **200**. Immediately send **List Hubs** twice. In the response Headers, confirm the first GET shows `X-Cache: MISS` and the second shows `X-Cache: HIT`. Record each response time in milliseconds.
+4. Repeat step 3 for three pairs in total. Save one MISS screenshot and the following HIT screenshot with both the header and response time visible. Toggle the hub one more time to restore its original status.
 
 | Postman GET /hubs | Run 1 (ms) | Run 2 (ms) | Run 3 (ms) | Average (ms) |
 | --- | --- | --- | --- | --- |
 | MISS | Pending | Pending | Pending | Pending |
 | HIT | Pending | Pending | Pending | Pending |
 
-Add one sentence interpreting the measured difference after recording the timings.
+**Postman interpretation:** Pending. After recording the timings, average each row using `(Run 1 + Run 2 + Run 3) / 3`. Replace this paragraph with one sentence comparing the results, such as “In Postman, cache hits averaged ___ ms and cache misses averaged ___ ms.”
 
 The local Node.js verification run measured MISS at 14.3, 15.7, and 15.2 ms (15.1 ms average) and HIT at 13.8, 13.6, and 14.4 ms (13.9 ms average). Hits averaged 1.1 ms faster when calculated from the unrounded means. The loopback setup and small hub list kept the gap small. Repeat the measurements in Postman for the required exam evidence.
+
+### Non-blocking notification and scaling
 
 - Extend `EventEmitter` in `events/parcelEvents.js` and export one shared instance. Register `listeners/notificationListener.js` once at startup. After a parcel is saved, emit `parcel-booked` with tracking ID, destination city, and customer email. The listener logs timestamped `[NOTIFY] start` and `[NOTIFY] done` around a two-second simulated SMS and catches and logs its own errors.
 - Return the booking 201 without awaiting the two-second delay. Capture terminal output in which the request logger's POST 201 line and elapsed time appear before `[NOTIFY] done`.
