@@ -12,7 +12,7 @@ The exam has five tasks worth four marks each. Use React with Vite, Express, Mon
 
 ## Project structure
 
-The top-level folders are scaffolded. The following tree is the implementation target. The exam specifies `frontend/`, `backend/`, `components/`, `pages/`, `middleware/`, and the event and listener paths. The remaining file names group related code by responsibility.
+The exam specifies `frontend/`, `backend/`, `components/`, `pages/`, `middleware/`, and the event and listener paths. The remaining files group related code by responsibility.
 
 ```text
 AWDF_Exam/
@@ -32,6 +32,7 @@ AWDF_Exam/
         ParcelCard.jsx
       pages/
         LoginPage.jsx
+        AdminPage.jsx
         BookParcelPage.jsx
         MyParcelsPage.jsx
         AgentPanel.jsx
@@ -51,10 +52,12 @@ AWDF_Exam/
       authRoutes.js
       hubRoutes.js
       parcelRoutes.js
+        adminRoutes.js
     controllers/
       authController.js
       hubController.js
       parcelController.js
+        adminController.js
     middleware/
       requestLogger.js
       authGuard.js
@@ -75,11 +78,12 @@ AWDF_Exam/
 | Route | Page | Access |
 | --- | --- | --- |
 | `/` | `LoginPage` | Public |
-| `/book` | `BookParcelPage` | Signed in |
-| `/my-parcels` | `MyParcelsPage` | Signed in |
-| `/agent` | `AgentPanel` | Signed in as agent. Other signed-in roles go to `/my-parcels`. |
+| `/book` | `BookParcelPage` | Customer |
+| `/my-parcels` | `MyParcelsPage` | Customer |
+| `/agent` | `AgentPanel` | Delivery agent |
+| `/admin` | `AdminPage` | Admin operations overview |
 
-- Use React Router and `Link` for navigation. `AuthContext` holds `{ customer, token, role }`, `login()`, and `logout()`. `ProtectedRoute` redirects a visitor without a token to `/`.
+- Use React Router and `Link` for navigation. `AuthContext` holds `{ customer, token, role }`, `login()`, and `logout()`. `ProtectedRoute` redirects a visitor without a token to `/` and sends a signed-in user to their own landing page if the route requires a different role.
 - `LoginPage` submits credentials to the login endpoint and updates `AuthContext` with the returned token and profile. Put customer registration on the same page as a secondary action. Route customers to My Parcels and agents to the Agent Panel on successful login.
 - `ParcelCard` displays `trackingId`, `destinationCity`, `weightKg`, `serviceType`, `status`, and `charge`. Map booked to blue, in-transit to orange, out-for-delivery to purple, delivered to green, and cancelled to grey. Show `EXPRESS` only for express parcels. Show Cancel only for a booked parcel and invoke `onCancel(trackingId)`. The page owns the API call.
 - Control the origin hub, destination city, weight, and service inputs with `useState`. Derive the estimate during render. Compute `50 + 20 × weightKg`, multiply by 1.5 for express, then round once to the nearest rupee. A 2 kg express parcel costs ₹135.
@@ -92,14 +96,16 @@ AWDF_Exam/
 - Render one `ParcelCard` per API result. Derive the visible list from the fetched array and the filter selection. Include All, booked, in-transit, out-for-delivery, delivered, and cancelled. Changing the filter does not send a request.
 - Book with `POST /api/v1/parcels` and display the returned `trackingId`. Get the hub choices from `GET /api/v1/hubs`.
 - For cancellation, let the page map the card’s tracking ID to the parcel’s MongoDB `_id`. Send `PATCH /api/v1/parcels/:id/cancel` and replace just the matching parcel in state with the updated response. Preserve the populated hub fields in that response.
-- First build with an eager import of `AgentPanel`. Then switch to `React.lazy` with `Suspense` and “Loading agent tools…” as the fallback. The role check must run before mounting the lazy component. The exam requires an agent heading and a status-update placeholder. The status update itself is tested through the API.
+- The eager build imported `AgentPanel` directly. The current build uses `React.lazy` and `Suspense` with “Loading agent tools…” as the fallback. The role check runs before mounting the component. In the agent panel, search for the tracking ID printed on the waybill, check the current status, and select the next available step. Agents can also toggle a hub directly from the list.
 
 Record the main JavaScript bundle from both `npm run build` runs using the same unit and measurement column.
 
 | Build | Main JS size |
 | --- | --- |
-| Before lazy loading | Pending measurement |
-| After lazy loading | Pending measurement |
+| Before lazy loading | 282.16 kB (88.68 kB gzip) |
+| After lazy loading | 279.85 kB (88.49 kB gzip) |
+
+Both builds used the same Vite configuration. The lazy build emitted a separate 3.73 kB `AgentPanel` chunk (1.52 kB gzip).
 
 Capture the build output showing the separate `AgentPanel` chunk and the DevTools Network tab under Slow 3G showing it first downloads on opening `/agent`. Disable the browser cache and start the demonstration on a different route.
 
@@ -121,10 +127,18 @@ All paths below start with `/api/v1`.
 - Mount `requestLogger` first, then JSON parsing, the routers, `notFound`, and `errorHandler` last. Log method, path, final status, and elapsed milliseconds on `res.on('finish')`.
 - On every protected endpoint, `authGuard` verifies the Bearer JWT, sets `req.user = { id, role }`, and returns 401 for missing, invalid, or expired tokens. Run `authorize(...roles)` on role-restricted endpoints and apply an ownership check on cancellation.
 - Run `validateParcel` before the first database call. Reject blank destination city, non-numeric weight, and an unsupported service type with 400. Check range and references as part of the booking flow. Return structured error JSON with `success: false` and `message`. Include validation messages where applicable and keep stack traces and password hashes out of all responses.
-- Test 200, 201, 400, 401, 403, 404, 409, and 500 where applicable, using Postman or Thunder Client for the API. Register a second account and set its role to `agent` directly in MongoDB. Log in again to obtain a fresh agent token. Keep `admin` in the role enum as specified. The brief assigns no admin endpoint or page.
+- Test 200, 201, 400, 401, 403, 404, 409, and 500 where applicable, using Postman or Thunder Client for the API. Register a second account and set its role to `agent` directly in MongoDB. Log in again to obtain a fresh agent token.
 
-**Richardson Maturity Model.** The planned API reaches Level 2 by exposing resource-oriented URLs, using HTTP verbs, and returning meaningful HTTP status codes.
+**Richardson Maturity Model.** The API reaches Level 2 by exposing resource-oriented URLs, using HTTP verbs, and returning meaningful HTTP status codes.
 Level 3 would add hypermedia controls for state changes. The specified API uses fixed routes.
+
+The agent panel uses an additional agent-only `GET /api/v1/parcels/lookup?trackingId=…` endpoint to find an exact tracking ID. The lookup returns the destination, current status, and next allowed status. The panel uses the internal parcel ID from that result when calling the required status endpoint.
+
+### Optional admin overview
+
+An admin can sign in at `/admin` to view parcel counts across all statuses, the 15 most recent matching shipments, and hub availability. The read-only `GET /api/v1/admin/overview` endpoint requires an admin JWT. It accepts the optional `status` and `trackingId` query parameters. Tracking ID search supports case-insensitive partial matches, and both filters can be applied together. Filters apply to the shipment list. Status counts always reflect all parcels, and hub availability uses the same cache as the public hub list.
+
+To demonstrate the overview, register a separate account, set that account’s role to `admin` directly in MongoDB, and sign in again.
 
 ## Task 4 · MongoDB, validation, and business rules
 
@@ -154,6 +168,8 @@ Set explicit MongoDB collection names `Customer`, `Hub`, and `Parcel` so Mongoos
 
 Add one sentence interpreting the measured difference after recording the timings.
 
+The local Node.js verification run measured MISS at 14.3, 15.7, and 15.2 ms (15.1 ms average) and HIT at 13.8, 13.6, and 14.4 ms (13.9 ms average). Hits averaged 1.1 ms faster when calculated from the unrounded means. The loopback setup and small hub list kept the gap small. Repeat the measurements in Postman for the required exam evidence.
+
 - Extend `EventEmitter` in `events/parcelEvents.js` and export one shared instance. Register `listeners/notificationListener.js` once at startup. After a parcel is saved, emit `parcel-booked` with tracking ID, destination city, and customer email. The listener logs timestamped `[NOTIFY] start` and `[NOTIFY] done` around a two-second simulated SMS and catches and logs its own errors.
 - Return the booking 201 without awaiting the two-second delay. Capture terminal output in which the request logger's POST 201 line and elapsed time appear before `[NOTIFY] done`.
 
@@ -172,12 +188,20 @@ Use shared Redis for the hub cache and a durable queue with retryable workers fo
 | 5. Cache and event evidence | Add the cache and notification listener. Measure timings and check response order. | Cache invalidation works. The 201 log appears before the notification finishes. |
 | 6. Submission | Run the demo end to end, complete README and report, push the final commit, verify the public GitHub page. | Public repository, final commit SHA, and report are ready for the faculty form. |
 
-## Run and demo steps to verify after implementation
+## Run locally
 
-1. Start a local MongoDB instance or provide an Atlas connection string you can access. Copy the root `.env.example` to `backend/.env` and set `MONGO_URI`, `JWT_SECRET`, and `PORT`. Copy the commented Vite setting to `frontend/.env` as an active variable.
-2. In `backend/`, run `npm install`, the planned `npm run seed:hubs` command, and `npm start` or `node server.js`.
-3. In `frontend/`, run `npm install` and `npm run dev`. Open the Vite address and register a customer through the app.
-4. Register an additional account, change its role directly in MongoDB to `agent`, and log in again. Use a separate customer token for booking and demonstrate a second customer getting 403 when cancelling someone else’s parcel.
+Use Node.js 24 and a running MongoDB instance. The project was verified against MongoDB 7.0 on Windows.
+
+1. Copy the root `.env.example` to `backend/.env`. Set a random `JWT_SECRET` and the `MONGO_URI` for your local server or Atlas database. Generate a secret with `node -e "console.log(require('node:crypto').randomBytes(32).toString('hex'))"`.
+2. In `backend/`, run `npm ci`, `npm run seed:hubs`, and `npm start` (or `node server.js`). The API listens at `http://127.0.0.1:3000` by default. The seed script preserves the state of existing hubs.
+3. In a second terminal, run `npm ci` and `npm run dev` from `frontend/`. Open `http://localhost:5173`. The Web app defaults to `http://localhost:3000` for the API. To change it, set `VITE_API_URL` in `frontend/.env` to the API origin. Set `FRONTEND_ORIGIN` in `backend/.env` if you change the web app’s serving origin.
+4. To test the production build, run `npm run build` and `npm run preview` from `frontend/` and open `http://localhost:4173`.
+
+### Demonstrate the roles
+
+1. Register a customer through the app. Book a 2 kg express parcel from an open hub, verify the ₹135 quote and receipt, then open My Parcels and use the status filter.
+2. Register a second account. In MongoDB Compass, open the `Customer` collection, find that account by email, and change `role` to `agent`. Sign in with that account to get a new agent JWT.
+3. Paste the booked parcel’s `SP-…` tracking ID into the Agent Panel, click **Find parcel**, and choose **Move to in transit**. Use a hub action to confirm that availability changes reach the booking form. Book another parcel to demonstrate cancellation while its status is booked.
 
 ## Submission and personal checklist
 
